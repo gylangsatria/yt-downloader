@@ -126,6 +126,9 @@ SQL
 # === Canonical URL for dedup: X/Twitter -> x.com/i/status/<id>[/video/<idx>] (index kept, /video/1 != /video/2), else unchanged ===
 norm_url() {
     local u="$1"
+    u="${u#"${u%%[![:space:]]*}"}"
+    u="${u%%[[:space:]]*}"
+    while [[ "$u" == *, || "$u" == *$'\r' ]]; do u="${u%?}"; done
     if [[ "$u" =~ ^https?://([a-z0-9]+\.)?(twitter\.com|x\.com)/[^/]+/status/([0-9]+)(/video/([0-9]+))? ]]; then
         local out="https://x.com/i/status/${BASH_REMATCH[3]}"
         [[ -n "${BASH_REMATCH[5]}" ]] && out="$out/video/${BASH_REMATCH[5]}"
@@ -135,22 +138,20 @@ norm_url() {
     fi
 }
 
-# === SQL predicate matching the canonical URL, plus any legacy form of the same id+index ===
+# === SQL predicate: canonical url exactly, plus any legacy form (incl. trailing-comma rot) of the same id+index ===
 sql_url_match() {
-    local canon id idx
+    local canon id idx uexpr
     canon=$(norm_url "$1")
+    if [[ "$DB_MODE" == "cloud" ]]; then uexpr="TRIM(TRAILING ',' FROM TRIM(url))"; else uexpr="rtrim(trim(url), ',')"; fi
+    printf "url = '%s'" "$(sqlite3_escape "$canon")"
     id="${canon#https://x.com/i/status/}"
-    if [[ "$id" == "$canon" ]]; then
-        printf "url = '%s'" "$(sqlite3_escape "$canon")"
-        return
-    fi
+    [[ "$id" == "$canon" ]] && return
     idx="${id##*/video/}"; [[ "$idx" == "$id" ]] && idx=""
     id="${id%%/*}"
-    printf "url = '%s'" "$(sqlite3_escape "$canon")"
     if [[ -n "$idx" ]]; then
-        printf " OR url LIKE '%%/status/%s/video/%s' OR url LIKE '%%/status/%s/video/%s/%%'" "$id" "$idx" "$id" "$idx"
+        printf " OR $uexpr LIKE '%%/status/%s/video/%s' OR $uexpr LIKE '%%/status/%s/video/%s/%%'" "$id" "$idx" "$id" "$idx"
     else
-        printf " OR url LIKE '%%/status/%s'" "$id"
+        printf " OR $uexpr LIKE '%%/status/%s'" "$id"
     fi
 }
 

@@ -96,13 +96,17 @@ check "norm  pornhub url kept intact"      "[[ \$(norm_url 'https://www.pornhub.
 check "norm  host+user drift collapses"   "[[ \$(norm_url 'https://x.com/u/status/9/video/1') == \$(norm_url 'https://twitter.com/v/status/9/video/1') ]]"
 check "norm  /video/1 vs /video/2 distinct" "[[ \$(norm_url 'https://x.com/u/status/9/video/1') != \$(norm_url 'https://x.com/u/status/9/video/2') ]]"
 check "norm  trailing slash trimmed"       "[[ \$(norm_url 'https://youtu.be/xyz/') == 'https://youtu.be/xyz' ]]"
+check "norm  trailing comma (json rot)"    "[[ \$(norm_url 'https://x.com/u/status/9/video/1,') == 'https://x.com/i/status/9/video/1' ]]"
+check "norm  comma+CR stripped"            "[[ \$(norm_url \$'https://x.com/u/status/9,\r') == 'https://x.com/i/status/9' ]]"
 check "db_url_exists canonicalizes"        "db_url_exists 'https://twitter.com/zzz/status/1'"
 
 # legacy rows (stored before the dedup fix) must still be recognised, so no re-download
 if command -v sqlite3 >/dev/null 2>&1; then
     sqlite3 "$DB_FILE" "INSERT OR IGNORE INTO downloads(url,title,status,downloaded_at) VALUES('https://twitter.com/legacy/status/424242/video/1','legacy','success',datetime('now','localtime'))"
+    sqlite3 "$DB_FILE" "INSERT OR IGNORE INTO downloads(url,title,status,downloaded_at) VALUES('https://x.com/comma/status/555555/video/1,','legacy','success',datetime('now','localtime'))"
 fi
 check "legacy twitter url still matched"   "db_url_exists 'https://x.com/someone/status/424242/video/1'"
+check "legacy comma url still matched"     "db_url_exists 'https://x.com/other/status/555555/video/1'"
 check "different status id not matched"   "! db_url_exists 'https://x.com/someone/status/4242427/video/1'"
 
 # --- 9. history stores one row per (status id, video index) ---

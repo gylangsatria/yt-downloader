@@ -23,17 +23,14 @@ act() { [[ "$DRY_RUN" == "true" ]] && log "DRY: $*" || eval "$1"; }
 # ---------- 1. DB ----------
 db_init || { log "DB init failed, skipping DB step"; }
 
-# Canonical URL: X/Twitter -> x.com/i/status/<id>[/video/<idx>] (index kept), host/user drift dropped; other urls unchanged
+# Canonical URL: X/Twitter -> x.com/i/status/<id>[/video/<idx>] (index kept), host/user drift dropped; other urls trimmed unchanged
+# Old JSON pastes left trailing commas on ~3000 rows, so the base expression trims those first.
 if [[ "$DB_MODE" == "cloud" ]]; then
-    CANON="(CASE WHEN ((url LIKE 'https://x.com/%' OR url LIKE 'https://twitter.com/%'
-            OR url LIKE 'https://www.twitter.com/%' OR url LIKE 'https://mobile.twitter.com/%')
-            AND LOCATE('/status/',url)>0)
-          THEN CONCAT('https://x.com/i/status/',
-                 SUBSTRING_INDEX(SUBSTRING_INDEX(SUBSTRING(url,LOCATE('/status/',url)+8),'/',1),'?',1),
-                 IF(LOCATE('/video/',url)>0,
-                    CONCAT('/video/', SUBSTRING_INDEX(SUBSTRING_INDEX(SUBSTRING(url,LOCATE('/video/',url)+7),'/',1),'?',1)),
-                    ''))
-          ELSE url END)"
+    CLEAN="TRIM(TRAILING ',' FROM TRIM(url))"
+    XHOST="($CLEAN LIKE 'https://x.com/%' OR $CLEAN LIKE 'https://twitter.com/%' OR $CLEAN LIKE 'https://www.twitter.com/%' OR $CLEAN LIKE 'https://mobile.twitter.com/%')"
+    STAT="SUBSTRING_INDEX(SUBSTRING_INDEX(SUBSTRING($CLEAN,LOCATE('/status/',$CLEAN)+8),'/',1),'?',1)"
+    VIDX="SUBSTRING_INDEX(SUBSTRING_INDEX(SUBSTRING($CLEAN,LOCATE('/video/',$CLEAN)+7),'/',1),'?',1)"
+    CANON="(CASE WHEN ($XHOST AND LOCATE('/status/',$CLEAN)>0) THEN CONCAT('https://x.com/i/status/', $STAT, IF(LOCATE('/video/',$CLEAN)>0, CONCAT('/video/', $VIDX), '')) ELSE $CLEAN END)"
     # MySQL can't reference the target table in its own DELETE subquery: stage keep-ids, then delete
     SQL_KEEP="CREATE TABLE _norm_keep AS
         SELECT COALESCE(MAX(CASE WHEN status='success' THEN id END), MIN(id)) AS keep
@@ -41,34 +38,36 @@ if [[ "$DB_MODE" == "cloud" ]]; then
     SQL_DEDUP="DELETE FROM downloads WHERE id NOT IN (SELECT keep FROM _norm_keep); DROP TABLE _norm_keep"
 else
     # SQLite lacks SUBSTRING_INDEX: nested instr/substr extracts the id (to '/' or '?') and optional video index
-    RID="substr(url,instr(url,'/status/')+8)"
-    RVID="substr(url,instr(url,'/video/')+7)"
-    CANON="(CASE WHEN ((url LIKE 'https://x.com/%' OR url LIKE 'https://twitter.com/%'
-            OR url LIKE 'https://www.twitter.com/%' OR url LIKE 'https://mobile.twitter.com/%')
-            AND instr(url,'/status/')>0)
-          THEN 'https://x.com/i/status/' ||
+    CLEAN="rtrim(trim(url), ',')"
+    XHOST="($CLEAN LIKE 'https://x.com/%' OR $CLEAN LIKE 'https://twitter.com/%' OR $CLEAN LIKE 'https://www.twitter.com/%' OR $CLEAN LIKE 'https://mobile.twitter.com/%')"
+    RID="substr($CLEAN,instr($CLEAN,'/status/')+8)"
+    RVID="substr($CLEAN,instr($CLEAN,'/video/')+7)"
+    CANON="(CASE WHEN ($XHOST AND instr($CLEAN,'/status/')>0) THEN 'https://x.com/i/status/' ||
             (CASE
                WHEN instr($RID,'/')>0 AND (instr($RID,'?')=0 OR instr($RID,'/')<instr($RID,'?'))
                  THEN substr($RID,1,instr($RID,'/')-1)
                WHEN instr($RID,'?')>0 THEN substr($RID,1,instr($RID,'?')-1)
                ELSE $RID END)
-            || (CASE WHEN instr(url,'/video/')>0 THEN '/video/' ||
+            || (CASE WHEN instr($CLEAN,'/video/')>0 THEN '/video/' ||
                  (CASE WHEN instr($RVID,'/')>0 THEN substr($RVID,1,instr($RVID,'/')-1)
                        ELSE $RVID END)
                ELSE '' END)
-          ELSE url END)"
+          ELSE $CLEAN END)"
     SQL_KEEP=""
     SQL_DEDUP="DELETE FROM downloads WHERE id NOT IN (
         SELECT COALESCE(MAX(CASE WHEN status='success' THEN id END), MIN(id))
         FROM downloads GROUP BY $CANON)"
 fi
 
+# junk rows left by pasting JSON ("[", "]", bare tokens) are not URLs at all
+SQL_JUNK="DELETE FROM downloads WHERE url NOT LIKE 'http%'"
 # dedup by canonical url (keep success), then rewrite survivors' url and twitter/->x/ paths
 SQL_CANON="UPDATE downloads SET url = $CANON WHERE url <> $CANON"
 SQL_PATH="UPDATE downloads SET file_path=REPLACE(file_path,'/Videos/twitter/','/Videos/x/')
     WHERE file_path LIKE '%/Videos/twitter/%'"
 
 before=$(db_exec <<< "SELECT COUNT(*) FROM downloads")
+act "printf '%s\n' \"\$SQL_JUNK\" | db_exec"
 [[ -n "$SQL_KEEP" ]] && act "printf '%s\n' \"\$SQL_KEEP\" | db_exec"
 act "printf '%s\n' \"\$SQL_DEDUP\" | db_exec"
 act "printf '%s\n' \"\$SQL_CANON\" | db_exec"
