@@ -5,10 +5,10 @@ Script to extract all media links (images/videos) from your Twitter/X bookmarks 
 ## Features
 
 - Collects all tweet links containing media (image or video) from bookmarks
-- Video link format: `https://x.com/username/status/[id]/video/1`
-- Image link format: `https://x.com/username/status/[id]`
+- One link per tweet, keyed by status id, so a tweet with several media items or a retweet appears once
+- Canonical link format: `https://x.com/i/status/[id]` for images, `https://x.com/i/status/[id]/video/1` for videos
 - Auto-scrolls to load all bookmarks
-- Exports results as JSON
+- Exports results as a plain `.txt` (one URL per line, ready to paste into `queue.txt`)
 - No API key or extra login required
 
 ## Usage
@@ -19,9 +19,9 @@ Script to extract all media links (images/videos) from your Twitter/X bookmarks 
    - **Firefox**: `Ctrl + Shift + K` (Windows) or `Cmd + Option + K` (Mac)
 3. **Run the Script** — Copy the script, paste it into the console, then press `Enter`.
 4. **Wait for the Process to Finish** — The script auto-scrolls and collects all media links. It stops when:
-   - No new links after 5 consecutive scrolls
-   - The maximum scroll limit is reached (200 times)
-5. **Download Results** — The file `media_links_YYYY-MM-DD.json` downloads automatically.
+   - No new links after 10 consecutive scrolls
+   - The maximum scroll limit is reached (500 times)
+5. **Download Results** — The file `x_links_<timestamp>.txt` downloads automatically. Open it, copy every line into `data/config/queue.txt`.
 
 ## Configuration
 
@@ -36,15 +36,15 @@ The following variables can be adjusted at the top of the script:
 
 ## Output
 
-Example JSON output file:
+Plain text, one URL per line:
 
-```json
-[
-  "https://x.com/username1/status/1234567890123456789/video/1",
-  "https://x.com/username2/status/9876543210987654321",
-  "https://x.com/username3/status/1122334455667788990/video/1"
-]
 ```
+https://x.com/i/status/1234567890123456789/video/1
+https://x.com/i/status/9876543210987654321
+https://x.com/i/status/1122334455667788990/video/1
+```
+
+Drop the file contents straight into `queue.txt` (one URL per line, no commas or quotes).
 
 ## Important Notes
 

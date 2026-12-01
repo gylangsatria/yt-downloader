@@ -10,8 +10,9 @@ const MAX_UNCHANGED = 10;
 const MAX_SCROLLS = 500;
 
 function extractTweetLinks() {
-    const links = new Set();
-    
+    // Key by status id: one entry per tweet however many media or /video/N variants show up
+    const links = new Map();
+
     // X sering mengganti selector, kita coba beberapa pendekatan sekaligus
     // 1. Berdasarkan article (standar)
     // 2. Berdasarkan cellInnerDiv (kontainer tweet di list)
@@ -29,7 +30,7 @@ function extractTweetLinks() {
         // Fallback: Cari link apa saja yang mengandung /status/
         if (!href) {
             const allLinks = Array.from(tweet.querySelectorAll('a[href*="/status/"]'));
-            // Cari yang polanya /username/status/数字
+            // Cari yang polanya /username/status/digits
             const statusLink = allLinks.find(a => /\/[^\/]+\/status\/\d+/.test(a.getAttribute('href')));
             if (statusLink) href = statusLink.getAttribute('href');
         }
@@ -37,6 +38,9 @@ function extractTweetLinks() {
         if (href) {
             href = href.split('?')[0];
             if (href.startsWith('/')) href = window.location.origin + href;
+
+            const statusId = (href.match(/\/status\/(\d+)/) || [])[1];
+            if (!statusId) return;
             
             // Deteksi media dengan cakupan lebih luas
             const hasMedia = !!(
@@ -58,33 +62,31 @@ function extractTweetLinks() {
                 );
 
                 if (isVideo) {
-                    const videoLink = href.endsWith('/video/1') ? href : href + '/video/1';
-                    links.add(videoLink);
-                } else {
-                    links.add(href);
+                    if (!links.has(statusId)) links.set(statusId, `https://x.com/i/status/${statusId}/video/1`);
+                } else if (!links.has(statusId)) {
+                    links.set(statusId, `https://x.com/i/status/${statusId}`);
                 }
             }
         }
     });
 
     // Seringkali link ada di luar article jika struktur berubah lagi
-    // Cari semua link status yang memiliki gambar/video di dekatnya jika mediaLinks masih 0
+    // Cari semua link status yang memiliki gambar/video di dekatnya jika links masih kosong
     if (links.size === 0) {
         document.querySelectorAll('a[href*="/status/"]').forEach(a => {
             const href = a.getAttribute('href');
-            if (/\/[^\/]+\/status\/\d+$/.test(href.split('?')[0])) {
+            const statusId = (href.split('?')[0].match(/\/status\/(\d+)/) || [])[1];
+            if (statusId) {
                 // Cek apakah di dalam kontainer yang sama ada indikasi media
                 const container = a.closest('[data-testid="cellInnerDiv"]') || a.parentElement.parentElement;
                 if (container && (container.querySelector('img[src*="media"]') || container.querySelector('video'))) {
-                    let fullUrl = href.split('?')[0];
-                    if (fullUrl.startsWith('/')) fullUrl = window.location.origin + fullUrl;
-                    links.add(fullUrl);
+                    if (!links.has(statusId)) links.set(statusId, `https://x.com/i/status/${statusId}`);
                 }
             }
         });
     }
     
-    return Array.from(links);
+    return Array.from(links.values());
 }
 
 function updateMediaList() {

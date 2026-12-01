@@ -197,8 +197,11 @@ download_url() {
     if [[ -n "$slug" ]]; then
         extractor="pornhub/$slug"
     else
-        extractor=$(yt-dlp "${PROBE_COOKIES[@]}" --no-playlist --print "extractor" "$url" 2>/dev/null | tr '[:upper:]' '[:lower:]' | sed 's/ /_/g')
+        extractor=$(yt-dlp "${PROBE_COOKIES[@]}" --no-playlist --print "extractor" "$url" 2>/dev/null | tr '[:upper:]' '[:lower:]' | sed 's/ /_/g' | head -n1)
     fi
+    # Sanitize probe output (stray newline made a "twitter\ntwitter" folder); twitter -> x so one platform = one folder
+    extractor=$(printf '%s' "$extractor" | tr -d '\r\n\t' | sed 's#[^a-z0-9/_-]##g')
+    [[ "$extractor" == "twitter" ]] && extractor="x"
     [[ -z "$extractor" ]] && extractor="generic"
     
     output_dir="$output_dir/$extractor"
@@ -348,7 +351,10 @@ purge_zero_partials() {
 
 # === Re-queue work from history (profiles every start, failed singles too) ===
 queue_add() {
+    local key
+    key=$(norm_url "$1")
     grep -qxF "$1" "$QUEUE_FILE" 2>/dev/null && return 0
+    grep -qxF "$key" "$QUEUE_FILE" 2>/dev/null && return 0
     echo "$1" >> "$QUEUE_FILE"
     ((requeued++))
     return 0

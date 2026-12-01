@@ -20,7 +20,8 @@
 - **Duplicate detection** — URLs that have already been downloaded are automatically skipped
 - **Local SQLite History** — Download history stored in a local SQLite database
 - **3 Database Backends** — SQLite local, direct VPS MySQL/MariaDB, or Cloudflare-tunnel MySQL so multiple PCs share one history (pick via `.env`, nothing hard-coded in compose)
-- **Platform Organization** — Downloads are automatically sorted into subfolders by platform (YouTube, Twitter, etc.)
+- **Platform Organization** — Downloads are automatically sorted into subfolders by platform (YouTube, Twitter/X, etc.)
+- **Duplicate-proof history** — One tweet = one row: any X/Twitter link (`twitter.com`, `/video/N`, retweet under another user) is collapsed to its status id, so the same media is never fetched twice
 - **Impersonation** — `curl_cffi` support for sites with strict protection
 - **Progress bar** — Displayed directly in the terminal during downloads
 - **Cookies support** — Export browser cookies to access protected sites
@@ -74,6 +75,7 @@ yt-downloader/
 ├── entrypoint.sh           # Runtime user creation
 ├── downloader.sh           # Main downloader (watch/argument mode)
 ├── db_history.sh           # Download history module (SQLite local / MySQL cloud)
+├── normalize.sh            # One-shot fixer: dedup history + merge/normalize folders
 ├── run.sh                  # One-command launcher
 ├── .env.example            # DB mode / cloud URI / user template (copy to .env)
 ├── downloads/
@@ -194,6 +196,20 @@ docker compose exec yt-downloader /app/db_history.sh migrate-cloud
 # Pull the cloud DB into a local SQLite file (cloud → local)
 docker compose exec yt-downloader /app/db_history.sh migrate-local [history.db]
 ```
+
+### Normalize an existing library
+
+Older versions keyed history by the raw URL, so the same tweet could land as `twitter.com/...`, `x.com/...`, `/video/1` vs `/video/2` — duplicate rows and a split `twitter/` + `x/` folder tree. Run the one-shot fixer (idempotent):
+
+```bash
+# dry-run first (prints what it would change, touches nothing)
+docker compose exec -e DRY_RUN=true yt-downloader /app/normalize.sh
+
+# apply
+docker compose exec yt-downloader /app/normalize.sh
+```
+
+It collapses every X/Twitter history row to `x.com/i/status/<id>` (keeping a success row), merges `twitter/` and any broken folder into `x/`, rewrites recorded paths, and deletes byte-identical duplicate files (md5). Safe to re-run.
 
 > **Note:** The `history.db` database is automatically created and migrated from `history.txt` the first time the container runs. No manual setup required.
 

@@ -2,12 +2,17 @@
 
 ## Unreleased
 ### Fixed
+- **Duplicate downloads of the same tweet** — history was keyed by the raw URL, so one status could be stored as `twitter.com/...`, `x.com/...`, or under a different username (retweet), each treated as new and fetched again. All rows now collapse to `x.com/i/status/<id>[/video/<idx>]` via `norm_url()`; the video index is kept, since a tweet's `/video/1` and `/video/2` are different media. Applied on read and on write (`db_url_exists`, `db_record_success`, `db_record_failure`, `db_get_info`).
+- **Split / broken platform folder** — X downloads could land in `twitter/` or `x/`, and a stray newline from the extractor probe created a literal `twitter\ntwitter` folder. The extractor name is now sanitized and `twitter` maps to `x`, so one platform keeps one folder.
+- **xbookmark scraper emitted mixed URL forms** and deduped by exact string, so the same tweet entered the queue twice. Links are now keyed by status id and emitted canonically (`x.com/i/status/<id>[/video/1]`).
 - **Empty/garbage `cookies.txt` aborted every download** — an 0-byte or non-Netscape cookie jar made yt-dlp fail with `does not look like a Netscape format cookies file` on every attempt, including the profile rescans. The file is now validated (`cookie_file_ok`); if invalid it is ignored (`[WARN]`) and removed by `entrypoint.sh`, so downloads fall back to the anonymous path (verified working for PornHub).
 - **0-byte `.part`/`.ytdl` leftovers** (left behind by an out-of-disk run) blocked a re-download. `purge_zero_partials` now deletes them at startup, before `purge_stale_partials`.
 - Queue noise: deleted queue lines came back on every container start because `requeue_from_history` rebuilt `queue.txt` from the DB at boot and failed URLs had no cooldown.
 - Per-URL `[RETRY] Re-queued: <url>` log spam replaced with an aggregate count.
 
 ### Added
+- `normalize.sh` — one-shot, idempotent fixer for existing libraries: dedups history by canonical URL, merges folder drift, prunes byte-identical duplicate files.
+- `norm_url()` / `sql_url_match()` self-checks and canonical-URL assertions in `tests/queue_requeue_selfcheck.sh`.
 - `WATCH_MODE` (default `simple`) — `queue.txt` is the only queue; nothing is re-queued from history, so deleting a line is permanent. `full` keeps the old repair behaviour.
 - `REQUEUE_INTERVAL_H` (default `6`) — history rebuild/repair runs at most once per interval instead of on every start (also enforced at runtime in the inotify loop).
 - `REQUEUE_COOLDOWN_H` (default `12`) — a failed single URL is not re-queued until its last failure is that old (`db_list_stale_failed_urls`).

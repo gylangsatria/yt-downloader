@@ -123,12 +123,42 @@ SQL
     fi
 }
 
+# === Canonical URL for dedup: X/Twitter -> x.com/i/status/<id>[/video/<idx>] (index kept, /video/1 != /video/2), else unchanged ===
+norm_url() {
+    local u="$1"
+    if [[ "$u" =~ ^https?://([a-z0-9]+\.)?(twitter\.com|x\.com)/[^/]+/status/([0-9]+)(/video/([0-9]+))? ]]; then
+        local out="https://x.com/i/status/${BASH_REMATCH[3]}"
+        [[ -n "${BASH_REMATCH[5]}" ]] && out="$out/video/${BASH_REMATCH[5]}"
+        echo "$out"
+    else
+        echo "${u%/}"
+    fi
+}
+
+# === SQL predicate matching the canonical URL, plus any legacy form of the same id+index ===
+sql_url_match() {
+    local canon id idx
+    canon=$(norm_url "$1")
+    id="${canon#https://x.com/i/status/}"
+    if [[ "$id" == "$canon" ]]; then
+        printf "url = '%s'" "$(sqlite3_escape "$canon")"
+        return
+    fi
+    idx="${id##*/video/}"; [[ "$idx" == "$id" ]] && idx=""
+    id="${id%%/*}"
+    printf "url = '%s'" "$(sqlite3_escape "$canon")"
+    if [[ -n "$idx" ]]; then
+        printf " OR url LIKE '%%/status/%s/video/%s' OR url LIKE '%%/status/%s/video/%s/%%'" "$id" "$idx" "$id" "$idx"
+    else
+        printf " OR url LIKE '%%/status/%s'" "$id"
+    fi
+}
+
 # === Check if URL already exists in database ===
 # Returns 0 (true) if exists, 1 (false) if not
 db_url_exists() {
-    local url="$1"
     local count
-    count=$(db_exec <<< "SELECT COUNT(*) FROM downloads WHERE url = '$(sqlite3_escape "$url")'")
+    count=$(db_exec <<< "SELECT COUNT(*) FROM downloads WHERE $(sql_url_match "$1")")
     [[ "$count" -gt 0 ]]
 }
 
@@ -141,7 +171,8 @@ sanitize_num() {
 
 # === Record a successful download ===
 db_record_success() {
-    local url="$1"
+    local url
+    url=$(norm_url "$1")
     local title="$2"
     local format="$3"
     local file_path="$4"
@@ -167,7 +198,8 @@ SQL
 
 # === Record a failed download attempt ===
 db_record_failure() {
-    local url="$1"
+    local url
+    url=$(norm_url "$1")
     local title="$2"
     local format="$3"
 
@@ -186,9 +218,10 @@ SQL
 # === Get download info for a URL ===
 # Prints: title|format|status|file_path|downloaded_at
 db_get_info() {
-    local url="$1"
-    db_exec <<SQL | tr '\t' '|'
-SELECT title, format, status, file_path, downloaded_at FROM downloads WHERE url = '$(sqlite3_escape "$url")';
+    db_exec <<SQL | tr '\t' '|' | head -n1
+SELECT title, format, status, file_path, downloaded_at FROM downloads
+WHERE $(sql_url_match "$1")
+ORDER BY CASE status WHEN 'success' THEN 0 ELSE 1 END, id DESC;
 SQL
 }
 
@@ -233,8 +266,7 @@ SQL
 
 # === Get the title from history if previously downloaded ===
 db_get_title() {
-    local url="$1"
-    db_exec <<< "SELECT title FROM downloads WHERE url = '$(sqlite3_escape "$url")' AND title != '' ORDER BY downloaded_at DESC LIMIT 1"
+    db_exec <<< "SELECT title FROM downloads WHERE $(sql_url_match "$1") AND title != '' ORDER BY id DESC LIMIT 1"
 }
 
 # === List URLs by status (empty = all) ===

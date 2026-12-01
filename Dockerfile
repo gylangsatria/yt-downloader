@@ -34,7 +34,8 @@ WORKDIR /app
 COPY entrypoint.sh /entrypoint.sh
 COPY downloader.sh /app/downloader.sh
 COPY db_history.sh /app/db_history.sh
-RUN chmod +x /entrypoint.sh /app/downloader.sh /app/db_history.sh
+COPY normalize.sh /app/normalize.sh
+RUN chmod +x /entrypoint.sh /app/downloader.sh /app/db_history.sh /app/normalize.sh
 
 # Default environment variables
 ENV USERNAME=appuser
