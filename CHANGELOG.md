@@ -2,6 +2,7 @@
 
 ## Unreleased
 ### Fixed
+- **Alias URL of one status saved two files** — the scraper emits both `status/ID` and `status/ID/video/1` for a video tweet; `norm_url` deduped the DB row but the output filename hash used the raw URL, so the alias became a second file. The hash now uses the canonical status id (video index dropped); multi-video tweets stay distinct via `%(id)s`.
 - **`db_backup.sh restore --db` was ignored** — the dump hardcodes `CREATE DATABASE`/`USE <orig>` and the client ran with no `-D`, so `--db <target>` only changed the confirmation prompt and row-count query; data always landed in (and dropped/replaced) the dump's original database. Restore now creates the target and rewrites the dump's DB name to it, so `--db` actually isolates the restore.
 - **Watcher went deaf after the first run** — `inotifywait` watched `queue.txt` by path, but `process_queue_safe` rewrites the queue via `mv` (new inode), so appends after the first processing pass were never seen and the queue stalled. The watcher now watches the directory and ignores its own rewrites via a content-hash guard.
 - **`status='success'` used as proof a file exists** — the skip check trusted the DB row, so a URL whose file was later lost (e.g. the name-collision overwrite below, or a downloads mount change) logged `[SKIP] Already downloaded` forever and never re-fetched. `download_url` now re-downloads unless the recorded `file_path` is still on disk (`db_done_with_file`).
