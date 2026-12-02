@@ -449,11 +449,25 @@ watch_mode() {
     # Monitor for changes using inotify if available, else poll
     local interval_due='[[ "$WATCH_MODE" != "simple" && "$REQUEUE_INTERVAL_H" -gt 0 ]] && requeue_due'
     if command -v inotifywait &> /dev/null; then
+        local queue_dir queue_base last_hash cur_hash
+        queue_dir=$(dirname "$QUEUE_FILE")
+        queue_base=$(basename "$QUEUE_FILE")
+        last_hash=$(md5sum "$QUEUE_FILE" 2>/dev/null | cut -d' ' -f1)
         while true; do
-            inotifywait -q -t 300 -e close_write,moved_to "$QUEUE_FILE" 2>/dev/null && { sleep 1; process_queue_safe; }
+            # Watch the DIRECTORY: process_queue_safe rewrites queue.txt via mv, which swaps
+            # the inode, so watching the file itself goes deaf after the first run.
+            inotifywait -q -t 300 -e close_write,moved_to --format '%f' "$queue_dir" 2>/dev/null | grep -qxF "$queue_base" && {
+                cur_hash=$(md5sum "$QUEUE_FILE" 2>/dev/null | cut -d' ' -f1)
+                if [[ "$cur_hash" != "$last_hash" ]]; then
+                    sleep 1
+                    process_queue_safe
+                    last_hash=$(md5sum "$QUEUE_FILE" 2>/dev/null | cut -d' ' -f1)
+                fi
+            }
             if eval "$interval_due"; then
                 run_requeue
                 process_queue_safe
+                last_hash=$(md5sum "$QUEUE_FILE" 2>/dev/null | cut -d' ' -f1)
             fi
         done
     else

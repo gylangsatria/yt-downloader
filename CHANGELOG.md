@@ -2,6 +2,7 @@
 
 ## Unreleased
 ### Fixed
+- **Watcher went deaf after the first run** — `inotifywait` watched `queue.txt` by path, but `process_queue_safe` rewrites the queue via `mv` (new inode), so appends after the first processing pass were never seen and the queue stalled. The watcher now watches the directory and ignores its own rewrites via a content-hash guard.
 - **`status='success'` used as proof a file exists** — the skip check trusted the DB row, so a URL whose file was later lost (e.g. the name-collision overwrite below, or a downloads mount change) logged `[SKIP] Already downloaded` forever and never re-fetched. `download_url` now re-downloads unless the recorded `file_path` is still on disk (`db_done_with_file`).
 - **Duplicate downloads of the same tweet** — history was keyed by the raw URL, so one status could be stored as `twitter.com/...`, `x.com/...`, or under a different username (retweet), each treated as new and fetched again. All rows now collapse to `x.com/i/status/<id>[/video/<idx>]` via `norm_url()`; the video index is kept, since a tweet's `/video/1` and `/video/2` are different media. Applied on read and on write (`db_url_exists`, `db_record_success`, `db_record_failure`, `db_get_info`).
 - **Split / broken platform folder** — X downloads could land in `twitter/` or `x/`, and a stray newline from the extractor probe created a literal `twitter\ntwitter` folder. The extractor name is now sanitized and `twitter` maps to `x`, so one platform keeps one folder.
