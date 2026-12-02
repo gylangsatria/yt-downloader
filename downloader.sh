@@ -127,17 +127,25 @@ build_ytdlp_opts() {
 # Clean up logs older than 7 days
 find "$LOG_DIR" -name 'download_*.log' -mtime +7 -delete 2>/dev/null || true
 
-# === Record a finished download (path = newest file in the output dir) ===
+# === Record a finished download; path comes from yt-dlp, never guessed from the folder ===
 record_download() {
-    local url="$1" title="$2" format="$3" output_dir="$4"
-    local file_path file_size=0
-    file_path=$(find "$output_dir" -maxdepth 1 -type f -newer "$QUEUE_FILE" -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -n1 | cut -d' ' -f2- || echo "")
-    if [[ -z "$file_path" ]] || [[ ! -f "$file_path" ]]; then
-        file_path=$(find "$output_dir" -maxdepth 1 -type f -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -n1 | cut -d' ' -f2- || echo "")
-    fi
-    [[ -n "$file_path" ]] && [[ -f "$file_path" ]] && file_size=$(stat -c%s "$file_path" 2>/dev/null || echo 0)
+    local url="$1" title="$2" format="$3" output_dir="$4" file_path="$5"
+    local file_size=0
+    [[ -n "$file_path" && -f "$file_path" ]] && file_size=$(stat -c%s "$file_path" 2>/dev/null || echo 0)
     db_record_success "$url" "$title" "$format" "$file_path" "$file_size" "0"
-    log "[SUCCESS] Downloaded ($format): $title -> $output_dir"
+    log "[SUCCESS] Downloaded ($format): $title -> ${file_path:-$output_dir}"
+}
+
+# === Run one yt-dlp call; tee stdout+stderr into the log (yt-dlp prints to stdout) ===
+DL_RC=0
+DL_FINAL_PATH=""
+run_download() {
+    local meta
+    meta=$(mktemp)
+    yt-dlp "$@" --print-to-file "after_move:filepath" "$meta" &> >(tee -a "$LOG_FILE" >&2)
+    DL_RC=$?
+    DL_FINAL_PATH=$(head -n1 "$meta" 2>/dev/null)
+    rm -f "$meta"
 }
 
 # === Download single URL ===
@@ -230,8 +238,13 @@ download_url() {
         opts+=("-f" "$DEFAULT_FORMAT")
     fi
 
+    # %(id)s + url hash keep distinct posts from collapsing to one name and overwriting
+    local url_hash
+    url_hash=$(printf '%s' "$url" | md5sum | cut -c1-8)
+    local out_tmpl="%(title).200s [%(id)s-$url_hash].%(ext)s"
+
     opts+=("-P" "$output_dir")
-    opts+=("-o" "%(title).200s.%(ext)s")
+    opts+=("-o" "$out_tmpl")
     opts+=("$url")
 
     # Title for history — profiles use the slug, no extra yt-dlp request
@@ -253,19 +266,30 @@ download_url() {
             sleep "$RETRY_SLEEP"
         fi
 
-        if yt-dlp "${opts[@]}" 2> >(tee -a "$LOG_FILE" >&2); then
-            record_download "$url" "$title" "best" "$output_dir"
+        run_download "${opts[@]}"
+        if [[ "$DL_RC" -eq 0 ]]; then
+            # exit 0 with no file = nothing new written, so SKIP not a phantom [SUCCESS]
+            if [[ -n "$DL_FINAL_PATH" && -f "$DL_FINAL_PATH" ]]; then
+                record_download "$url" "$title" "best" "$output_dir" "$DL_FINAL_PATH"
+                return 0
+            fi
+            log "[SKIP] Nothing new written for $url (already present)"
             return 0
         fi
         log "[ERROR] Failed (attempt $attempt/$MAX_ATTEMPTS): $url"
 
         # Retry with basic format; same filename rules as the main attempt, otherwise
         # yt-dlp sees different names and downloads duplicates instead of skipping
-        local fallback_opts=("$pl_flag" --no-warnings --restrict-filenames -N "$FRAGMENT_WORKERS" --merge-output-format mp4 -f "best" -P "$output_dir" -o "%(title).200s.%(ext)s")
+        local fallback_opts=("$pl_flag" --no-warnings --restrict-filenames -N "$FRAGMENT_WORKERS" --merge-output-format mp4 -f "best" -P "$output_dir" -o "$out_tmpl")
         [[ -f "$COOKIES_FILE" ]] && cookie_file_ok "$COOKIES_FILE" && fallback_opts+=(--cookies "$COOKIES_FILE")
         fallback_opts+=("$url")
-        if yt-dlp "${fallback_opts[@]}" 2> >(tee -a "$LOG_FILE" >&2); then
-            record_download "$url" "$title" "fallback" "$output_dir"
+        run_download "${fallback_opts[@]}"
+        if [[ "$DL_RC" -eq 0 ]]; then
+            if [[ -n "$DL_FINAL_PATH" && -f "$DL_FINAL_PATH" ]]; then
+                record_download "$url" "$title" "fallback" "$output_dir" "$DL_FINAL_PATH"
+                return 0
+            fi
+            log "[SKIP] Nothing new written for $url (already present)"
             return 0
         fi
         log "[ERROR] Fallback failed (attempt $attempt/$MAX_ATTEMPTS): $url"
