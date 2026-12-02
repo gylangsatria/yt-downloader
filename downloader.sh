@@ -235,8 +235,11 @@ download_url() {
     fi
 
     # %(id)s + url hash keep distinct posts from collapsing to one name and overwriting
+    # hash the canonical status id (drop /video/N): the scraper emits both status/ID and
+    # status/ID/video/1 for one tweet, and they must map to one filename so yt-dlp skips
+    # the existing file. Multi-video tweets stay distinct via %(id)s (the media id) below.
     local url_hash
-    url_hash=$(printf '%s' "$url" | md5sum | cut -c1-8)
+    url_hash=$(printf '%s' "$(norm_url "$url")" | sed -E 's#/video/[0-9]+$##' | md5sum | cut -c1-8)
     local out_tmpl="%(title).200s [%(id)s-$url_hash].%(ext)s"
 
     opts+=("-P" "$output_dir")
