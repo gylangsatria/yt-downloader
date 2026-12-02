@@ -163,6 +163,14 @@ db_url_exists() {
     [[ "$count" -gt 0 ]]
 }
 
+# === True only when a db_get_info line is a success whose file is still on disk (old name-collision overwrite left success rows with no file) ===
+db_done_with_file() {
+    local info="$1" status path
+    status=$(printf '%s' "$info" | cut -d'|' -f3)
+    path=$(printf '%s' "$info" | cut -d'|' -f4)
+    [[ "$status" == "success" && -n "$path" && -f "$path" ]]
+}
+
 # === Sanitize numeric value (force to integer, default 0) ===
 sanitize_num() {
     local val="$1"

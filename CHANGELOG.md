@@ -2,6 +2,7 @@
 
 ## Unreleased
 ### Fixed
+- **`status='success'` used as proof a file exists** — the skip check trusted the DB row, so a URL whose file was later lost (e.g. the name-collision overwrite below, or a downloads mount change) logged `[SKIP] Already downloaded` forever and never re-fetched. `download_url` now re-downloads unless the recorded `file_path` is still on disk (`db_done_with_file`).
 - **Duplicate downloads of the same tweet** — history was keyed by the raw URL, so one status could be stored as `twitter.com/...`, `x.com/...`, or under a different username (retweet), each treated as new and fetched again. All rows now collapse to `x.com/i/status/<id>[/video/<idx>]` via `norm_url()`; the video index is kept, since a tweet's `/video/1` and `/video/2` are different media. Applied on read and on write (`db_url_exists`, `db_record_success`, `db_record_failure`, `db_get_info`).
 - **Split / broken platform folder** — X downloads could land in `twitter/` or `x/`, and a stray newline from the extractor probe created a literal `twitter\ntwitter` folder. The extractor name is now sanitized and `twitter` maps to `x`, so one platform keeps one folder.
 - **xbookmark scraper emitted mixed URL forms** and deduped by exact string, so the same tweet entered the queue twice. Links are now keyed by status id and emitted canonically (`x.com/i/status/<id>[/video/1]`).
@@ -14,6 +15,7 @@
 ### Added
 - `normalize.sh` — one-shot, idempotent fixer for existing libraries: dedups history by canonical URL, merges folder drift, prunes byte-identical duplicate files.
 - `norm_url()` / `sql_url_match()` self-checks and canonical-URL assertions in `tests/queue_requeue_selfcheck.sh`.
+- `tests/db_done_with_file_selfcheck.sh` — asserts the skip guard only fires when the recorded file is still on disk.
 - `WATCH_MODE` (default `simple`) — `queue.txt` is the only queue; nothing is re-queued from history, so deleting a line is permanent. `full` keeps the old repair behaviour.
 - `REQUEUE_INTERVAL_H` (default `6`) — history rebuild/repair runs at most once per interval instead of on every start (also enforced at runtime in the inotify loop).
 - `REQUEUE_COOLDOWN_H` (default `12`) — a failed single URL is not re-queued until its last failure is that old (`db_list_stale_failed_urls`).

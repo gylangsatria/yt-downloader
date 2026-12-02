@@ -157,21 +157,17 @@ download_url() {
 
     # === Check if already downloaded (profiles are re-scanned: yt-dlp skips existing files, new uploads get grabbed) ===
     if db_url_exists "$url" && ! is_playlist_url "$url"; then
-        local existing_info
+        local existing_info existing_title existing_date
         existing_info=$(db_get_info "$url")
-        local existing_title
         existing_title=$(echo "$existing_info" | cut -d'|' -f1)
-        local existing_status
-        existing_status=$(echo "$existing_info" | cut -d'|' -f3)
-        local existing_date
         existing_date=$(echo "$existing_info" | cut -d'|' -f5)
 
-        if [[ "$existing_status" == "success" ]]; then
+        if db_done_with_file "$existing_info"; then
             log "[SKIP] Already downloaded on $existing_date: ${existing_title:-$url}"
             return 0
-        elif [[ "$existing_status" == "failed" ]]; then
-            log "[RETRY] Previously failed on $existing_date, retrying: $url"
         fi
+        # success row whose file is gone (old name-collision overwrite), or a prior failure
+        log "[RETRY] No usable file on disk, re-downloading: ${existing_title:-$url}"
     fi
 
     log "====== Download started: $url ======"
