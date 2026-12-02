@@ -30,11 +30,11 @@
 #   DB_URI host = 127.0.0.1 / localhost  -> ensure Cloudflare tunnel is up
 #   DB_URI host = <VPS IP>               -> connect directly (no tunnel)
 #
-# NOTE for --db: by default we restore into a NEW database whose name is
-# extracted from the dump file (so we never silently overwrite production).
-# Pass --db <name> to target an explicit database, e.g. the live one after
-# you are sure:
-#   ./db_backup.sh restore backups/yt-downloader-history_....sql.gz --db yt-downloader-history --yes
+# NOTE for --db: without it, restore targets the database named inside the
+# dump (its original name), i.e. it overwrites that DB. Pass --db <name> to
+# load the data into a DIFFERENT database instead (created if missing; the
+# dump's DB name is rewritten to <name>), e.g. when testing a backup:
+#   ./db_backup.sh restore backups/yt-downloader-history_....sql.gz --db yt-downloader-history-test --yes
 # ======================================================
 
 set -euo pipefail
@@ -226,10 +226,11 @@ do_restore() {
     fi
 
     # Figure out what the dump declares it creates/uses.
-    local declared
+    local declared declared_db
     declared="$(gzip -dc "$infile" | grep -m1 -E '^-- Current Database:|^CREATE DATABASE|^USE ' || true)"
+    declared_db="$(gzip -dc "$infile" | sed -n -E 's/^-- Current Database: `([^`]+)`.*/\1/p' | head -1)"
     if [[ -z "$target_db" ]]; then
-        target_db="$(gzip -dc "$infile" | sed -n -E 's/^-- Current Database: `([^`]+)`.*/\1/p' | head -1)"
+        target_db="$declared_db"
     fi
     [[ -n "$target_db" ]] || target_db="$MYSQL_DB"
 
@@ -246,8 +247,19 @@ do_restore() {
         [[ "$ans" == "$target_db" ]] || die "aborted (confirmation did not match)."
     fi
 
+    # The dump carries `CREATE DATABASE`/`USE <orig>` and the client is given no --database,
+    # so without rewriting it the data always lands in the dump's original DB and --db is
+    # ignored. Create the target, then map the dump's DB name onto it.
+    docker run --rm --network host -e MYSQL_PWD="$MYSQL_PASS" "$CLIENT_IMAGE" \
+        mariadb -h"$MYSQL_HOST" -P"$MYSQL_PORT" -u"$MYSQL_USER" --skip-ssl \
+        -e "CREATE DATABASE IF NOT EXISTS \`$target_db\` CHARACTER SET utf8mb4" \
+        2> >(grep -v 'insecure passwordless' >&2) || die "could not create database '$target_db'."
+
     log "Restoring ..."
-    if ! gzip -dc "$infile" | docker run --rm --interactive --network host \
+    if [[ -n "$declared_db" && "$declared_db" != "$target_db" ]]; then
+        log "Rewriting DB name in dump: '$declared_db' -> '$target_db'"
+    fi
+    if ! gzip -dc "$infile" | sed "s/\`${declared_db:-$target_db}\`/\`$target_db\`/g" | docker run --rm --interactive --network host \
             -e MYSQL_PWD="$MYSQL_PASS" "$CLIENT_IMAGE" \
             mariadb -h"$MYSQL_HOST" -P"$MYSQL_PORT" -u"$MYSQL_USER" --skip-ssl --binary-mode \
             2> >(grep -v 'insecure passwordless' >&2); then
