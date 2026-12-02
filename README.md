@@ -1,4 +1,4 @@
-# YT-Downloader v3.0.0
+# YT-Downloader v3.3.0
 
 > **Automatic Video Downloader** — Just run it, URLs get downloaded automatically to your host folder.
 

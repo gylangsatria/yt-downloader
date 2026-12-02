@@ -1,6 +1,6 @@
 #!/bin/bash
 # ======================================================
-# YouTube/Twitter Downloader v3.0.0
+# YouTube/Twitter Downloader v3.3.0
 # Fully Automatic Mode - Local/Cloud History
 # ======================================================
 # Author  : gylangsatria

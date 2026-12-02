@@ -1,6 +1,6 @@
 FROM alpine:3.19
 
-LABEL version="3.0.0" \
+LABEL version="3.3.0" \
       description="YouTube/Twitter Downloader - Automatic Mode" \
       author="gylangsatria" \
       github="https://github.com/gylangsatria"

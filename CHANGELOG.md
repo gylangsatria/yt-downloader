@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v3.3.0 (2026-12-02)
 ### Fixed
 - **Alias URL of one status saved two files** — the scraper emits both `status/ID` and `status/ID/video/1` for a video tweet; `norm_url` deduped the DB row but the output filename hash used the raw URL, so the alias became a second file. The hash now uses the canonical status id (video index dropped); multi-video tweets stay distinct via `%(id)s`.
 - **`db_backup.sh restore --db` was ignored** — the dump hardcodes `CREATE DATABASE`/`USE <orig>` and the client ran with no `-D`, so `--db <target>` only changed the confirmation prompt and row-count query; data always landed in (and dropped/replaced) the dump's original database. Restore now creates the target and rewrites the dump's DB name to it, so `--db` actually isolates the restore.
